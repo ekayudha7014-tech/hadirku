@@ -1,0 +1,148 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Hadirku - User</title>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 20px; max-width:800px; margin:auto; }
+    label,input,button { display:block; margin-top:8px; padding:8px; width:100%; max-width:400px; }
+    video { border:1px solid #ccc; width:320px; height:240px; background:#000; }
+    img { max-width:200px; display:block; margin-top:8px; }
+  </style>
+</head>
+<body>
+  <h1>Hadirku — User</h1>
+  <button id="logoutBtn">Logout</button>
+
+  <section>
+    <h2>Biodata</h2>
+    <div id="profile"></div>
+    <form id="profileForm">
+      <input id="fullname" placeholder="Fullname">
+      <button type="submit">Simpan Biodata</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Absen Datang</h2>
+    <video id="video" autoplay playsinline></video>
+    <button id="checkinBtn">Ambil Foto & Absen Datang</button>
+    <div id="checkinMsg"></div>
+    <img id="checkinPreview" alt="">
+  </section>
+
+  <section>
+    <h2>Absen Pulang</h2>
+    <video id="video2" autoplay playsinline></video>
+    <button id="checkoutBtn">Ambil Foto & Absen Pulang</button>
+    <div id="checkoutMsg"></div>
+    <img id="checkoutPreview" alt="">
+  </section>
+
+<script>
+async function api(path, opts={}) {
+  const res = await fetch(path, opts);
+  return res.json();
+}
+
+document.getElementById('logoutBtn').addEventListener('click', async () => {
+  await api('/api/logout', { method: 'POST' });
+  location.href = '/public/login.html';
+});
+
+async function loadProfile() {
+  const j = await api('/api/user/profile');
+  if (j.profile) {
+    document.getElementById('profile').textContent = `Username: ${j.profile.username} | Role: ${j.profile.role}`;
+    document.getElementById('fullname').value = j.profile.fullname || '';
+  } else {
+    location.href = '/public/login.html';
+  }
+}
+
+document.getElementById('profileForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fullname = document.getElementById('fullname').value;
+  const res = await api('/api/user/profile', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fullname })
+  });
+  if (res.ok) alert('Biodata disimpan');
+});
+
+function startCamera(videoElem) {
+  return navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+    .then(stream => {
+      videoElem.srcObject = stream;
+      return stream;
+    })
+    .catch(err => {
+      console.error('Camera error', err);
+      alert('Tidak dapat mengakses kamera: ' + err.message);
+    });
+}
+
+function captureFrame(video) {
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth || 320;
+  canvas.height = video.videoHeight || 240;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/png');
+}
+
+async function getLocation() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve(null);
+    navigator.geolocation.getCurrentPosition(pos => {
+      resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+    }, err => {
+      console.warn('Geolocation failed', err);
+      resolve(null);
+    }, { timeout: 10000 });
+  });
+}
+
+document.getElementById('checkinBtn').addEventListener('click', async () => {
+  const video = document.getElementById('video');
+  const photo = captureFrame(video);
+  document.getElementById('checkinPreview').src = photo;
+  const loc = await getLocation();
+  const res = await api('/api/user/checkin', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ photo, lat: loc?.lat, lon: loc?.lon })
+  });
+  if (res.ok) document.getElementById('checkinMsg').textContent = 'Absen datang berhasil';
+  else document.getElementById('checkinMsg').textContent = res.error || 'Gagal absen';
+});
+
+document.getElementById('checkoutBtn').addEventListener('click', async () => {
+  const video = document.getElementById('video2');
+  const photo = captureFrame(video);
+  document.getElementById('checkoutPreview').src = photo;
+  const loc = await getLocation();
+  const res = await api('/api/user/checkout', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ photo, lat: loc?.lat, lon: loc?.lon })
+  });
+  if (res.ok) document.getElementById('checkoutMsg').textContent = 'Absen pulang berhasil';
+  else document.getElementById('checkoutMsg').textContent = res.error || 'Gagal absen';
+});
+
+(async function init() {
+  await loadProfile();
+  // start cameras
+  const v1 = document.getElementById('video');
+  const v2 = document.getElementById('video2');
+  await startCamera(v1);
+  // try to reuse the same stream if possible
+  try {
+    const s = v1.srcObject;
+    v2.srcObject = s;
+  } catch(e) {
+    await startCamera(v2);
+  }
+})();
+</script>
+</body>
+</html>

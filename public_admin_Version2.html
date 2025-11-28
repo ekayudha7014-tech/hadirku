@@ -1,0 +1,159 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Hadirku - Admin</title>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 20px; }
+    section { margin-bottom: 24px; }
+    input, button { padding:8px; }
+    table { width:100%; border-collapse: collapse; margin-top:12px; }
+    th, td { border:1px solid #ddd; padding:8px; text-align:left; }
+    img { max-width:120px; height:auto; display:block; }
+  </style>
+</head>
+<body>
+  <h1>Hadirku — Admin Dashboard</h1>
+  <button id="logoutBtn">Logout</button>
+
+  <section>
+    <h2>Tambah User</h2>
+    <div id="addMsg"></div>
+    <form id="addUserForm">
+      <input id="u_username" placeholder="username" required>
+      <input id="u_password" placeholder="password" required>
+      <input id="u_fullname" placeholder="fullname" required>
+      <button type="submit">Tambah</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Daftar User</h2>
+    <table id="usersTable">
+      <thead><tr><th>Username</th><th>Fullname</th><th>Role</th><th>Actions</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Laporan Presensi <button id="exportBtn">Export CSV</button></h2>
+    <table id="attTable">
+      <thead><tr><th>Tanggal</th><th>Nama</th><th>Datang</th><th>Pulang</th><th>Foto Datang</th><th>Foto Pulang</th><th>Lokasi Datang (lat,lon)</th><th>Lokasi Pulang</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+<script>
+async function api(path, opts={}) {
+  const res = await fetch(path, opts);
+  return res.json();
+}
+
+document.getElementById('logoutBtn').addEventListener('click', async () => {
+  await api('/api/logout', { method: 'POST' });
+  location.href = '/public/login.html';
+});
+
+document.getElementById('addUserForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const username = document.getElementById('u_username').value;
+  const password = document.getElementById('u_password').value;
+  const fullname = document.getElementById('u_fullname').value;
+  const res = await api('/api/admin/users', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password, fullname })
+  });
+  if (res.ok) {
+    document.getElementById('addMsg').textContent = 'User ditambahkan';
+    loadUsers();
+  } else {
+    document.getElementById('addMsg').textContent = res.error || 'Error';
+  }
+});
+
+async function loadUsers() {
+  const j = await api('/api/admin/users');
+  const tbody = document.querySelector('#usersTable tbody');
+  tbody.innerHTML = '';
+  if (j.users) {
+    j.users.forEach(u => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${u.username}</td><td>${u.fullname}</td><td>${u.role}</td>
+        <td><button data-id="${u.id}" class="resetBtn">Reset Password</button></td>`;
+      tbody.appendChild(tr);
+    });
+    document.querySelectorAll('.resetBtn').forEach(b => {
+      b.addEventListener('click', async (ev) => {
+        const id = ev.target.dataset.id;
+        const password = prompt('Masukkan password baru (kosong = 12345):') || '12345';
+        const res = await api('/api/admin/users/'+id+'/reset', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password })
+        });
+        if (res.ok) alert('Password direset ke: ' + res.password);
+        else alert(res.error || 'Gagal reset');
+      });
+    });
+  }
+}
+
+async function loadAttendances() {
+  const j = await api('/api/admin/attendances');
+  const tbody = document.querySelector('#attTable tbody');
+  tbody.innerHTML = '';
+  if (j.attendances) {
+    j.attendances.forEach(a => {
+      const tr = document.createElement('tr');
+      const checkinImg = a.checkin_photo ? `<img src="${a.checkin_photo}" />` : '';
+      const checkoutImg = a.checkout_photo ? `<img src="${a.checkout_photo}" />` : '';
+      const checkinLoc = a.checkin_lat ? `${a.checkin_lat}, ${a.checkin_lon}` : '';
+      const checkoutLoc = a.checkout_lat ? `${a.checkout_lat}, ${a.checkout_lon}` : '';
+      tr.innerHTML = `<td>${a.date}</td><td>${a.fullname || a.username}</td>
+        <td>${a.checkin_time || ''}</td><td>${a.checkout_time || ''}</td>
+        <td>${checkinImg}</td><td>${checkoutImg}</td>
+        <td>${checkinLoc}</td><td>${checkoutLoc}</td>`;
+      tbody.appendChild(tr);
+    });
+  }
+}
+
+document.getElementById('exportBtn').addEventListener('click', async () => {
+  try {
+    const res = await fetch('/api/admin/attendances.csv', { method: 'GET' });
+    if (!res.ok) {
+      const txt = await res.text();
+      alert('Gagal export CSV: ' + txt);
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    // suggestion filename from header or fallback
+    const cd = res.headers.get('Content-Disposition');
+    let fname = 'hadirku-report.csv';
+    if (cd) {
+      const m = /filename="([^"]+)"/.exec(cd);
+      if (m) fname = m[1];
+    }
+    a.download = fname;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    alert('Error export: ' + err.message);
+  }
+});
+
+(async function init() {
+  await loadUsers();
+  await loadAttendances();
+  // reload attendances occasionally
+  setInterval(loadAttendances, 10_000);
+})();
+</script>
+</body>
+</html>
